@@ -131,7 +131,7 @@ HELP = (
     "2. Дождитесь окончания обработки — при нагрузке запрос попадёт в очередь.\n"
     "3. Получите текст; длинную расшифровку бот отправит файлом.\n\n"
     "Ограничения размера и длительности указаны при отправке.\n"
-    "Команды: /start, /help, /stats, /privacy, /delete_me."
+    "Команды: /start, /help, /stats, /privacy, /delete_me. Администраторам: /admin."
 )
 PRIVACY = (
     "<b>Конфиденциальность</b>\n\n"
@@ -236,7 +236,7 @@ class AudioBot:
             [InlineKeyboardButton("Отмена", callback_data="menu")],
         ])
         await update.effective_message.reply_text(
-            "Удалить ваши имя, username и сохранённую статистику? "
+            "Удалить ваши имя, username, статистику и выданный доступ? "
             "Это действие невозможно отменить.",
             reply_markup=keyboard,
         )
