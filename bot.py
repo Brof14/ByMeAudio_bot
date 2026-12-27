@@ -202,6 +202,11 @@ class AudioBot:
             disable_web_page_preview=True,
         )
 
+    async def help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await update.effective_message.reply_text(
+            HELP, parse_mode=ParseMode.HTML, reply_markup=back_menu()
+        )
+
     def stats_text(self, user_id: int, is_admin: bool) -> str:
         stats = self.db.user_stats(user_id)
         text = (
