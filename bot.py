@@ -77,12 +77,15 @@ def detect_media(msg):
     return None
 
 
-def main_menu():
-    return InlineKeyboardMarkup([
+def main_menu(is_admin: bool = False):
+    rows = [
         [InlineKeyboardButton("Как пользоваться", callback_data="help"),
          InlineKeyboardButton("Моя статистика", callback_data="stats")],
         [InlineKeyboardButton("Конфиденциальность", callback_data="privacy")],
-    ])
+    ]
+    if is_admin:
+        rows.append([InlineKeyboardButton("Администрирование", callback_data="admin:panel")])
+    return InlineKeyboardMarkup(rows)
 
 
 def back_menu():
@@ -189,7 +192,7 @@ class AudioBot:
         self.remember(user)
         if self.has_access(user):
             await update.effective_message.reply_text(
-                WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu()
+                WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu(is_admin=self.is_admin(user))
             )
             return
         await update.effective_message.reply_text(
@@ -252,7 +255,9 @@ class AudioBot:
                 await query.edit_message_text("Недостаточно прав для управления доступом.")
                 return
             action = query.data.split(":", 1)[1]
-            if action == "grant":
+            if action == "panel":
+                await query.edit_message_text(self.admin_panel_text(), reply_markup=admin_menu())
+            elif action == "grant":
                 context.user_data["admin_action"] = "grant"
                 await query.edit_message_text(
                     "Отправьте username пользователя, например @username.\n"
@@ -276,7 +281,7 @@ class AudioBot:
         elif query.data == "menu":
             if self.has_access(user):
                 await query.edit_message_text(
-                    WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu()
+                    WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu(is_admin=self.is_admin(user))
                 )
             else:
                 await query.edit_message_text(
