@@ -1,5 +1,6 @@
 services:
   bot:
+    image: bymeaudio:latest
     build:
       context: .
     restart: unless-stopped
@@ -13,6 +14,11 @@ services:
     volumes:
       - bymeaudio-data:/app/data
       - bymeaudio-model-cache:/app/cache
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
     stop_grace_period: 30s
     init: true
 
