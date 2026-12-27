@@ -234,7 +234,7 @@ class AudioBot:
 
     async def delete_me(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("Удалить статистику", callback_data="delete_confirm")],
+            [InlineKeyboardButton("Удалить мои данные", callback_data="delete_confirm")],
             [InlineKeyboardButton("Отмена", callback_data="menu")],
         ])
         await update.effective_message.reply_text(
@@ -274,13 +274,21 @@ class AudioBot:
                 context.user_data.pop("admin_action", None)
                 await query.edit_message_text(self.admin_panel_text(), reply_markup=admin_menu())
         elif query.data == "menu":
-            await query.edit_message_text(WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu())
+            if self.has_access(user):
+                await query.edit_message_text(
+                    WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu()
+                )
+            else:
+                await query.edit_message_text(
+                    ACCESS_REQUIRED, parse_mode=ParseMode.HTML,
+                    reply_markup=access_request_menu(), disable_web_page_preview=True,
+                )
         elif query.data == "help":
             await query.edit_message_text(HELP, parse_mode=ParseMode.HTML, reply_markup=back_menu())
         elif query.data == "stats":
             self.remember(user)
             await query.edit_message_text(
-                self.stats_text(user.id, user.id in self.settings.admin_ids),
+                self.stats_text(user.id, self.is_admin(user)),
                 parse_mode=ParseMode.HTML, reply_markup=back_menu(),
             )
         elif query.data == "privacy":
@@ -288,7 +296,7 @@ class AudioBot:
         elif query.data == "delete_confirm":
             self.db.delete_user(user.id)
             await query.edit_message_text(
-                "Сохранённая статистика удалена. При следующем использовании бот создаст новую запись.",
+                "Статистика и доступ удалены. При следующем использовании бот создаст новую запись.",
                 reply_markup=back_menu(),
             )
 
