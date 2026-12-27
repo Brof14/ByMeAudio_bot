@@ -105,6 +105,7 @@ def admin_menu():
         [InlineKeyboardButton("➕ Выдать доступ", callback_data="admin:grant"),
          InlineKeyboardButton("➖ Забрать доступ", callback_data="admin:revoke")],
         [InlineKeyboardButton("Список доступов", callback_data="admin:list")],
+        [InlineKeyboardButton("← Главное меню", callback_data="menu")],
     ])
 
 
