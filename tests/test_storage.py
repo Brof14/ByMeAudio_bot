@@ -39,3 +39,33 @@ def test_database_creation(tmp_path):
     db.ensure_user(99, None, "new")
     assert db.user_stats(99)["first_name"] == "new"
     db.close()
+
+
+def test_manual_access_and_owner_binding(tmp_path):
+    db = StatsRepository(tmp_path / "access.db")
+    db.initialize()
+    db.ensure_user(101, "ExampleUser", "Example")
+    db.ensure_user(202, "SecondUser", "Second")
+
+    matches = db.users_by_username("@exampleuser")
+    assert len(matches) == 1
+    assert matches[0]["user_id"] == 101
+
+    db.grant_access(101, granted_by=999)
+    assert db.has_access(101)
+    assert db.access_user_ids() == [101]
+    assert db.access_count() == 1
+    assert db.access_list()[0]["username"] == "ExampleUser"
+
+    assert db.revoke_access(101)
+    assert not db.has_access(101)
+    assert not db.revoke_access(101)
+
+    assert db.bind_owner_admin(999) == 999
+    assert db.bind_owner_admin(123) == 999
+    assert db.owner_admin_id() == 999
+
+    db.grant_access(202, granted_by=999)
+    db.delete_user(202)
+    assert not db.has_access(202)
+    db.close()
