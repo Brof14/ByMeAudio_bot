@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from pathlib import Path
 class Settings:
     bot_token: str
     admin_ids: frozenset[int]
+    admin_username: str
     db_path: Path
     whisper_model: str
     whisper_beam_size: int
@@ -35,6 +37,10 @@ class Settings:
         except ValueError as exc:
             raise ValueError("ADMIN_IDS must contain comma-separated numeric IDs") from exc
 
+        admin_username = os.getenv("ADMIN_USERNAME", "A7seniy").strip().lstrip("@").lower()
+        if admin_username and not re.fullmatch(r"[a-z0-9_]{5,32}", admin_username):
+            raise ValueError("ADMIN_USERNAME must be a Telegram username without @")
+
         def integer(name: str, default: int, low: int, high: int) -> int:
             try:
                 value = int(os.getenv(name, str(default)).strip())
@@ -53,6 +59,7 @@ class Settings:
         return cls(
             bot_token=token,
             admin_ids=admin_ids,
+            admin_username=admin_username,
             db_path=Path(os.getenv("DB_PATH", "data/audio_bot.db")),
             whisper_model=os.getenv("WHISPER_MODEL", "base").strip() or "base",
             whisper_beam_size=integer("WHISPER_BEAM_SIZE", 2, 1, 10),
