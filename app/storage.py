@@ -64,6 +64,9 @@ class StatsRepository:
                 value TEXT NOT NULL
             )
         """)
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_users_username_lower ON users(lower(username))"
+        )
         self.conn.commit()
         self.conn.execute("PRAGMA optimize")
 
