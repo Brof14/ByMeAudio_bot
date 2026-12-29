@@ -27,12 +27,12 @@ class JobGate:
         now = time.monotonic()
         async with self._lock:
             if user_id in self._active:
-                return Admission(False, "У вас уже есть запись в обработке или очереди.")
+                return Admission(False, "У вас уже есть активный запрос.")
             last = self._last_accepted.get(user_id)
             if last is not None and now - last < self.cooldown_seconds:
-                return Admission(False, "Подождите несколько секунд перед следующей записью.")
+                return Admission(False, "Подождите немного.")
             if len(self._active) >= self.max_pending:
-                return Admission(False, "Сейчас слишком много запросов. Попробуйте немного позже.")
+                return Admission(False, "Очередь заполнена.")
             position = len(self._active)
             self._active.add(user_id)
             self._last_accepted[user_id] = now
