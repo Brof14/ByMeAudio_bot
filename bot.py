@@ -2,13 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-import html
 import io
 import logging
 import re
 import sys
 import threading
-import time
 from logging.handlers import RotatingFileHandler
 
 from dotenv import load_dotenv
