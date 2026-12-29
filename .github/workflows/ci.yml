@@ -38,3 +38,9 @@ jobs:
         run: cp .env.example .env && docker compose config --quiet
       - name: Build container
         run: docker build --tag bymeaudio:ci .
+
+      - name: Smoke-test tinyasr model startup
+        run: |
+          output="$(docker run --rm --entrypoint /bin/sh bymeaudio:ci -ec 'printf "" | /usr/local/bin/bymeaudio-tinyasr /app/models/en-ru-uk.tzf /app/models/silero_vad.onnx /app/models/tinypar.tpar - ru 2')"
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | grep -q '"event":"ready"'
