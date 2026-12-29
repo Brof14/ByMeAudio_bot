@@ -1,6 +1,6 @@
 ARG TINYASR_REF=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
 
-FROM rust:1.88-bookworm AS tinyasr-builder
+FROM rust:1.89-bookworm AS tinyasr-builder
 ARG TINYASR_REF
 
 RUN apt-get update \
