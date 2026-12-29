@@ -18,9 +18,9 @@ def test_main_builds_real_ptb_handlers_without_network(tmp_path, monkeypatch):
     def fake_poll(self, **kwargs):
         seen.append(self)
         assert kwargs["drop_pending_updates"] is False
-        assert kwargs["allowed_updates"] == ["message", "callback_query"]
+        assert kwargs["allowed_updates"] == ["message"]
 
     monkeypatch.setattr(Application, "run_polling", fake_poll)
     bot.main()
     assert len(seen) == 1
-    assert len(seen[0].handlers[0]) >= 8
+    assert len(seen[0].handlers[0]) == 4
