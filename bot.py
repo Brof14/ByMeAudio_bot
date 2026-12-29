@@ -287,6 +287,13 @@ class AudioBot:
             logger.warning("Could not update request status")
 
 
+async def setup_commands(application) -> None:
+    try:
+        await application.bot.set_my_commands([BotCommand("start", "Начать")])
+    except TelegramError:
+        logger.warning("Could not update default command menu")
+
+
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     error = context.error
     if error:
@@ -309,6 +316,7 @@ def main() -> None:
     app = (
         ApplicationBuilder()
         .token(settings.bot_token)
+        .post_init(setup_commands)
         .rate_limiter(AIORateLimiter(overall_max_rate=30, overall_time_period=1, max_retries=3))
         .concurrent_updates(8)
         .read_timeout(60)
