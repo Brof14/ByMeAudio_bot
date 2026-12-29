@@ -1,7 +1,4 @@
-"""Telegram entry point for ByMeAudio.
-
-Run with: python bot.py
-"""
+"""Minimal Telegram interface for ByMeAudio."""
 from __future__ import annotations
 
 import asyncio
@@ -15,13 +12,12 @@ import time
 from logging.handlers import RotatingFileHandler
 
 from dotenv import load_dotenv
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import BotCommand, BotCommandScopeChat, Update
 from telegram.constants import ChatAction, ParseMode
-from telegram.error import RetryAfter, TelegramError
+from telegram.error import TelegramError
 from telegram.ext import (
     AIORateLimiter,
     ApplicationBuilder,
-    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
@@ -29,7 +25,7 @@ from telegram.ext import (
 )
 
 from app.config import Settings
-from app.formatting import format_duration, split_html_text
+from app.formatting import split_html_text
 from app.queueing import JobGate
 from app.storage import StatsRepository
 from app.transcription import AudioTooLong, Transcriber
@@ -55,99 +51,26 @@ def setup_logging(path) -> None:
     )
 
 
-def detect_media(msg):
-    if msg.voice:
-        return msg.voice, "voice", "Голосовое сообщение", "🎙", msg.voice.duration or 0
-    if msg.video_note:
-        return msg.video_note, "video_note", "Видеокружок", "📹", msg.video_note.duration or 0
-    if msg.audio:
-        return msg.audio, "audio", "Аудиозапись", "🎵", msg.audio.duration or 0
-    if msg.video:
-        return msg.video, "video", "Видеофайл", "🎬", msg.video.duration or 0
-    if msg.document:
-        doc = msg.document
-        mime = (doc.mime_type or "").lower()
-        filename = (doc.file_name or "").lower()
-        is_audio = mime.startswith("audio/") or filename.endswith(AUDIO_EXTS)
-        is_video = mime.startswith("video/") or filename.endswith(VIDEO_EXTS)
-        if is_audio:
-            return doc, "audio", "Аудиофайл", "🎵", 0
-        if is_video:
-            return doc, "video", "Видеофайл", "🎬", 0
+def detect_media(message):
+    if message.voice:
+        return message.voice, "voice", message.voice.duration or 0
+    if message.video_note:
+        return message.video_note, "video_note", message.video_note.duration or 0
+    if message.audio:
+        return message.audio, "audio", message.audio.duration or 0
+    if message.video:
+        return message.video, "video", message.video.duration or 0
+
+    if message.document:
+        document = message.document
+        mime = (document.mime_type or "").lower()
+        filename = (document.file_name or "").lower()
+        if mime.startswith("audio/") or filename.endswith(AUDIO_EXTS):
+            return document, "audio", 0
+        if mime.startswith("video/") or filename.endswith(VIDEO_EXTS):
+            return document, "video", 0
+
     return None
-
-
-def main_menu(is_admin: bool = False):
-    rows = [
-        [InlineKeyboardButton("Как пользоваться", callback_data="help"),
-         InlineKeyboardButton("Моя статистика", callback_data="stats")],
-        [InlineKeyboardButton("Конфиденциальность", callback_data="privacy")],
-    ]
-    if is_admin:
-        rows.append([InlineKeyboardButton("Администрирование", callback_data="admin:panel")])
-    return InlineKeyboardMarkup(rows)
-
-
-def back_menu():
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("← Главное меню", callback_data="menu")]
-    ])
-
-
-def access_request_menu():
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("Запросить доступ у @A7seniy", url="https://t.me/A7seniy")]
-    ])
-
-
-def admin_menu():
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("➕ Выдать доступ", callback_data="admin:grant"),
-         InlineKeyboardButton("➖ Забрать доступ", callback_data="admin:revoke")],
-        [InlineKeyboardButton("Список доступов", callback_data="admin:list")],
-        [InlineKeyboardButton("← Главное меню", callback_data="menu")],
-    ])
-
-
-def admin_cancel_menu():
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("Отмена", callback_data="admin:cancel")]
-    ])
-
-
-WELCOME = (
-    "<b>ByMeAudio — голос и видео в текст.</b>\n\n"
-    "Отправьте голосовое сообщение, кружок, аудио или видео — "
-    "бот распознает речь и пришлёт текст.\n\n"
-    "Распознавание выполняется локально на сервере."
-)
-
-ACCESS_REQUIRED = (
-    "<b>Доступ пока не открыт.</b>\n\n"
-    "Чтобы пользоваться ByMeAudio, напишите "
-    "<a href=\"https://t.me/A7seniy\">@A7seniy</a> и отправьте свой Telegram username.\n\n"
-    "После выдачи доступа вернитесь сюда и нажмите /start."
-)
-
-HELP = (
-    "<b>Как пользоваться</b>\n\n"
-    "1. Отправьте или перешлите голосовое сообщение, кружок, аудио или видео.\n"
-    "2. Дождитесь окончания обработки — при нагрузке запрос попадёт в очередь.\n"
-    "3. Получите текст; длинную расшифровку бот отправит файлом.\n\n"
-    "Ограничения размера и длительности указаны при отправке.\n"
-    "Команды: /start, /help, /stats, /privacy, /delete_me. Администраторам: /admin."
-)
-
-PRIVACY = (
-    "<b>Конфиденциальность</b>\n\n"
-    "Аудио обрабатывается локально, без внешнего сервиса распознавания. "
-    "Бот сохраняет Telegram ID, имя, username, дату активности и счётчики обработок. "
-    "Отдельно хранится отметка о выданном доступе.\n\n"
-    "Само аудио и расшифровки в пользовательской базе не сохраняются. "
-    "Передача файлов происходит через Telegram. В технических логах могут "
-    "временно сохраняться идентификаторы запросов и сообщения об ошибках.\n"
-    "Удалить статистику и доступ: /delete_me."
-)
 
 
 class AudioBot:
@@ -173,13 +96,11 @@ class AudioBot:
         if user.id in self.settings.admin_ids:
             return True
 
-        expected_username = self.settings.admin_username
-        actual_username = (user.username or "").strip().lstrip("@").lower()
-        if not expected_username or actual_username != expected_username:
+        expected = self.settings.admin_username
+        actual = (user.username or "").strip().lstrip("@").lower()
+        if not expected or actual != expected:
             return False
 
-        # Bind the configured owner username to a stable Telegram ID once.
-        # If the username is ever reassigned, the new account will not inherit admin rights.
         owner_id = self.db.owner_admin_id()
         if owner_id is None:
             owner_id = self.db.bind_owner_admin(user.id)
@@ -191,161 +112,107 @@ class AudioBot:
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         user = update.effective_user
         self.remember(user)
+        is_admin = self.is_admin(user)
+
+        commands = [BotCommand("start", "Начать")]
+        if is_admin:
+            commands.extend([
+                BotCommand("grant", "Выдать доступ"),
+                BotCommand("revoke", "Забрать доступ"),
+            ])
+        try:
+            await context.bot.set_my_commands(
+                commands, scope=BotCommandScopeChat(chat_id=user.id)
+            )
+        except TelegramError:
+            logger.warning("Could not update command menu uid=%s", user.id)
+
         if self.has_access(user):
+            await update.effective_message.reply_text("Отправьте аудио или видео.")
+        else:
             await update.effective_message.reply_text(
-                WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu(is_admin=self.is_admin(user))
+                "Доступ не открыт. Напишите @A7seniy."
+            )
+
+    async def grant(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.change_access(update, context, grant=True)
+
+    async def revoke(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.change_access(update, context, grant=False)
+
+    async def change_access(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        *,
+        grant: bool,
+    ) -> None:
+        admin = update.effective_user
+        message = update.effective_message
+        if not self.is_admin(admin):
+            return
+
+        command = "/grant" if grant else "/revoke"
+        if len(context.args) != 1:
+            await message.reply_text(f"Использование: {command} @username")
+            return
+
+        username = context.args[0].strip().lstrip("@")
+        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+            await message.reply_text("Некорректный username.")
+            return
+
+        matches = self.db.users_by_username(username)
+        if not matches:
+            await message.reply_text(
+                f"@{username} не найден. Пользователь должен открыть бота через /start."
             )
             return
-        await update.effective_message.reply_text(
-            ACCESS_REQUIRED,
-            parse_mode=ParseMode.HTML,
-            reply_markup=access_request_menu(),
-            disable_web_page_preview=True,
-        )
+        if len(matches) > 1:
+            await message.reply_text(f"Для @{username} найдено несколько записей.")
+            return
 
-    async def help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await update.effective_message.reply_text(
-            HELP, parse_mode=ParseMode.HTML, reply_markup=back_menu()
-        )
+        target_id = matches[0]["user_id"]
+        if grant:
+            self.db.grant_access(target_id, admin.id)
+            result = "Доступ выдан."
+            notification = "Доступ открыт. Отправьте аудио или видео."
+        else:
+            self.db.revoke_access(target_id)
+            result = "Доступ закрыт."
+            notification = "Доступ к ByMeAudio закрыт."
 
-    def stats_text(self, user_id: int, is_admin: bool) -> str:
-        stats = self.db.user_stats(user_id)
-        text = (
-            "<b>Моя статистика</b>\n\n"
-            f"Голосовых: <b>{stats.get('total_voice', 0)}</b>\n"
-            f"Видео и кружков: <b>{stats.get('total_video', 0)}</b>\n"
-            f"Аудиофайлов: <b>{stats.get('total_audio', 0)}</b>\n"
-            f"Всего расшифровок: <b>{stats.get('total_conversions', 0)}</b>\n"
-            f"Первое использование: <code>{stats.get('created_at', '—') or '—'}</code>"
-        )
-        if is_admin:
-            global_stats = self.db.global_stats()
-            text += (
-                "\n\n<b>Статистика сервиса</b>\n"
-                f"Пользователей: <b>{global_stats['users']}</b>\n"
-                f"Расшифровок: <b>{global_stats['total']}</b>"
-            )
-        return text
+        try:
+            await context.bot.send_message(chat_id=target_id, text=notification)
+        except TelegramError:
+            logger.info("Could not notify user uid=%s about access change", target_id)
+        await message.reply_text(result)
 
-    async def stats(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        user = update.effective_user
-        self.remember(user)
-        await update.effective_message.reply_text(
-            self.stats_text(user.id, self.is_admin(user)),
-            parse_mode=ParseMode.HTML,
-            reply_markup=back_menu(),
-        )
-
-    async def privacy(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await update.effective_message.reply_text(
-            PRIVACY, parse_mode=ParseMode.HTML, reply_markup=back_menu()
-        )
-
-    async def delete_me(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("Удалить мои данные", callback_data="delete_confirm")],
-            [InlineKeyboardButton("Отмена", callback_data="menu")],
-        ])
-        await update.effective_message.reply_text(
-            "Удалить ваши имя, username, статистику и выданный доступ? "
-            "Это действие невозможно отменить.",
-            reply_markup=keyboard,
-        )
-
-    async def callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        query = update.callback_query
-        await query.answer()
-        user = query.from_user
-        if query.data.startswith("admin:"):
-            if not self.is_admin(user):
-                await query.edit_message_text("Недостаточно прав для управления доступом.")
-                return
-            action = query.data.split(":", 1)[1]
-            if action == "panel":
-                await query.edit_message_text(self.admin_panel_text(), reply_markup=admin_menu())
-            elif action == "grant":
-                context.user_data["admin_action"] = "grant"
-                await query.edit_message_text(
-                    "Отправьте username пользователя, например @username.\n"
-                    "Пользователь должен хотя бы один раз открыть бота и нажать /start.",
-                    reply_markup=admin_cancel_menu(),
-                )
-            elif action == "revoke":
-                context.user_data["admin_action"] = "revoke"
-                await query.edit_message_text(
-                    "Отправьте username пользователя, у которого нужно забрать доступ.",
-                    reply_markup=admin_cancel_menu(),
-                )
-            elif action == "list":
-                await query.edit_message_text(
-                    self.access_list_text(), reply_markup=admin_menu(),
-                    parse_mode=ParseMode.HTML,
-                )
-            elif action == "cancel":
-                context.user_data.pop("admin_action", None)
-                await query.edit_message_text(self.admin_panel_text(), reply_markup=admin_menu())
-        elif query.data == "menu":
-            if self.has_access(user):
-                await query.edit_message_text(
-                    WELCOME, parse_mode=ParseMode.HTML, reply_markup=main_menu(is_admin=self.is_admin(user))
-                )
-            else:
-                await query.edit_message_text(
-                    ACCESS_REQUIRED, parse_mode=ParseMode.HTML,
-                    reply_markup=access_request_menu(), disable_web_page_preview=True,
-                )
-        elif query.data == "help":
-            await query.edit_message_text(HELP, parse_mode=ParseMode.HTML, reply_markup=back_menu())
-        elif query.data == "stats":
-            self.remember(user)
-            await query.edit_message_text(
-                self.stats_text(user.id, self.is_admin(user)),
-                parse_mode=ParseMode.HTML, reply_markup=back_menu(),
-            )
-        elif query.data == "privacy":
-            await query.edit_message_text(PRIVACY, parse_mode=ParseMode.HTML, reply_markup=back_menu())
-        elif query.data == "delete_confirm":
-            self.db.delete_user(user.id)
-            await query.edit_message_text(
-                "Статистика и доступ удалены. При следующем использовании бот создаст новую запись.",
-                reply_markup=back_menu(),
-            )
-
-    async def handle_media(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def handle_media(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         message = update.effective_message
         user = update.effective_user
         if not message or not user:
             return
 
         if not self.has_access(user):
-            await message.reply_text(
-                ACCESS_REQUIRED,
-                parse_mode=ParseMode.HTML,
-                reply_markup=access_request_menu(),
-                disable_web_page_preview=True,
-            )
+            await message.reply_text("Доступ не открыт. Напишите @A7seniy.")
             return
 
         detected = detect_media(message)
         if not detected:
             if message.document:
-                await message.reply_text(
-                    "Неподдерживаемый формат. Пришлите аудио (MP3, OGG, WAV, M4A) "
-                    "или видео (MP4, MOV, MKV)."
-                )
+                await message.reply_text("Нужен аудио- или видеофайл.")
             return
-        file_obj, kind, title, icon, reported_duration = detected
+
+        file_obj, _kind, reported_duration = detected
         max_bytes = self.settings.max_file_size_mb * 1024 * 1024
         if (file_obj.file_size or 0) > max_bytes:
-            await message.reply_text(
-                f"Файл превышает лимит {self.settings.max_file_size_mb} МБ."
-            )
+            await message.reply_text(f"Максимальный размер файла — {self.settings.max_file_size_mb} МБ.")
             return
         if reported_duration > self.settings.max_duration_seconds:
-            await message.reply_text(
-                f"Запись слишком длинная. Максимум: "
-                f"{format_duration(self.settings.max_duration_seconds)}."
-            )
+            await message.reply_text("Запись слишком длинная.")
             return
 
         admission = await self.gate.admit(user.id)
@@ -356,81 +223,61 @@ class AudioBot:
         status = None
         try:
             self.remember(user)
-            status = await message.reply_text(
-                "Запись в очереди. Ожидаю свободный слот..." if admission.position
-                else "Файл получен. Подготавливаю звук..."
-            )
-            # A single processing slot covers BOTH downloading and decoding:
-            # waiting requests cannot each hold a full file in memory.
+            status = await message.reply_text("В очереди…" if admission.position else "…")
+
             async with self.gate.processing_slot():
                 if admission.position:
-                    await status.edit_text("Подготавливаю звук...")
+                    await status.edit_text("…")
                 await context.bot.send_chat_action(
                     chat_id=message.chat_id, action=ChatAction.TYPING
                 )
+
                 telegram_file = await file_obj.get_file()
                 if (telegram_file.file_size or 0) > max_bytes:
-                    await status.edit_text("Файл превышает допустимый размер.")
+                    await status.edit_text("Файл слишком большой.")
                     return
+
                 data = await telegram_file.download_as_bytearray()
                 if len(data) > max_bytes:
-                    await status.edit_text("Файл превышает допустимый размер.")
+                    await status.edit_text("Файл слишком большой.")
                     return
-                await status.edit_text("Распознаю речь. Это может занять некоторое время...")
-                started = time.perf_counter()
+
                 transcript = await asyncio.to_thread(
                     self.transcriber.transcribe_bytes, bytes(data)
                 )
                 del data
-                elapsed = time.perf_counter() - started
 
             if not transcript.text:
-                await status.edit_text(
-                    "Не удалось распознать речь. Возможно, запись содержит тишину, "
-                    "музыку или сильный шум."
-                )
+                await status.edit_text("Речь не найдена.")
                 return
 
-            footer = (
-                f"Длительность: {format_duration(transcript.duration_seconds)}"
-                f" · Обработка: {elapsed:.1f} с"
-            )
             chunks = split_html_text(transcript.text, 3300)
             if len(transcript.text) > LONG_TRANSCRIPT_THRESHOLD:
-                await status.edit_text(
-                    f"{icon} <b>{html.escape(title)}</b>\n\n"
-                    f"{chunks[0]}\n\n"
-                    "…\n\nПолный текст — в прикреплённом файле.\n"
-                    f"<i>{html.escape(footer)}</i>",
-                    parse_mode=ParseMode.HTML,
-                )
+                await status.edit_text("Готово. Полный текст — в файле.")
                 document = io.BytesIO(transcript.text.encode("utf-8"))
-                document.name = f"bymeaudio_{int(time.time())}.txt"
-                await message.reply_document(document, caption="Полная расшифровка")
+                document.name = "transcript.txt"
+                await message.reply_document(document)
             else:
-                await status.edit_text(
-                    f"{icon} <b>{html.escape(title)}</b>\n\n"
-                    f"{chunks[0]}\n\n<i>{html.escape(footer)}</i>",
-                    parse_mode=ParseMode.HTML,
-                )
+                await status.edit_text(chunks[0], parse_mode=ParseMode.HTML)
                 for part in chunks[1:]:
                     await message.reply_text(part, parse_mode=ParseMode.HTML)
 
-            # Count an operation only after all output was delivered.
-            self.db.record_conversion(user.id, user.username, user.first_name, kind)
-            logger.info("Transcription delivered uid=%s kind=%s seconds=%.1f",
-                        user.id, kind, transcript.duration_seconds)
+            logger.info(
+                "Transcription delivered uid=%s seconds=%.1f",
+                user.id,
+                transcript.duration_seconds,
+            )
         except AudioTooLong:
             if status:
-                await self._safe_status(status, "Аудио слишком длинное для обработки.")
+                await self._safe_status(status, "Запись слишком длинная.")
         except TelegramError:
-            logger.exception("Telegram delivery/download error uid=%s", user.id)
+            logger.exception("Telegram error uid=%s", user.id)
             if status:
-                await self._safe_status(status, "Не удалось загрузить или отправить файл. Повторите попытку.")
+                await self._safe_status(status, "Ошибка Telegram. Повторите попытку.")
         except Exception:
             logger.exception("Transcription error uid=%s", user.id)
             if status:
-                await self._safe_status(status, "Ошибка обработки аудио. Повторите попытку позже.")
+                await self._safe_status(status, "Не удалось обработать файл.")
         finally:
             await self.gate.release(user.id)
 
@@ -439,145 +286,17 @@ class AudioBot:
         try:
             await message.edit_text(text)
         except TelegramError:
-            logger.warning("Could not edit failed request status")
-
-    def admin_panel_text(self) -> str:
-        return (
-            "<b>Администрирование ByMeAudio</b>\n\n"
-            f"Пользователей с доступом: <b>{self.db.access_count()}</b>\n\n"
-            "Выберите действие. Для выдачи доступа пользователь должен сначала открыть бота и нажать /start."
-        )
-
-    def access_list_text(self) -> str:
-        rows = self.db.access_list(limit=25)
-        total = self.db.access_count()
-        lines = ["<b>Пользователи с доступом</b>", ""]
-        if not rows:
-            lines.append("Список пока пуст.")
-        for row in rows:
-            username = row["username"] or str(row["user_id"])
-            display = "@" + html.escape(username) if row["username"] else html.escape(username)
-            lines.append(f"• {display} — {row['total_conversions']} расшифровок")
-        if total > len(rows):
-            lines.append(f"\nПоказаны последние {len(rows)} из {total}.")
-        lines.append(f"\nВсего доступов: <b>{total}</b>")
-        return "\n".join(lines)
-
-    async def admin(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self.is_admin(update.effective_user):
-            await update.effective_message.reply_text("Команда доступна только администратору.")
-            return
-        await update.effective_message.reply_text(
-            self.admin_panel_text(), parse_mode=ParseMode.HTML, reply_markup=admin_menu()
-        )
-
-    async def handle_admin_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        user = update.effective_user
-        action = context.user_data.get("admin_action")
-        if not action or not self.is_admin(user):
-            return
-
-        raw_username = (update.effective_message.text or "").strip()
-        if raw_username.casefold() in {"отмена", "cancel"}:
-            context.user_data.pop("admin_action", None)
-            await update.effective_message.reply_text(
-                self.admin_panel_text(), parse_mode=ParseMode.HTML, reply_markup=admin_menu()
-            )
-            return
-
-        username = raw_username.lstrip("@").strip()
-        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
-            await update.effective_message.reply_text(
-                "Укажите только Telegram username, например @username."
-            )
-            return
-
-        matches = self.db.users_by_username(username)
-        if not matches:
-            await update.effective_message.reply_text(
-                f"@{html.escape(username)} не найден в базе. Сначала попросите пользователя "
-                "открыть бота и нажать /start, затем повторите действие.",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-        if len(matches) > 1:
-            await update.effective_message.reply_text(
-                f"@{html.escape(username)} совпадает с несколькими старыми записями. "
-                "Попросите пользователя снова нажать /start и повторите попытку.",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-
-        target = matches[0]
-        target_id = target["user_id"]
-        display = "@" + html.escape(target["username"] or username)
-        context.user_data.pop("admin_action", None)
-        if action == "grant":
-            already_granted = self.db.has_access(target_id)
-            self.db.grant_access(target_id, user.id)
-            result = (
-                f"Доступ уже был открыт для {display}."
-                if already_granted else f"Доступ выдан: {display}."
-            )
-            notification = "Доступ к ByMeAudio открыт. Отправьте /start боту, чтобы начать работу."
-        else:
-            revoked = self.db.revoke_access(target_id)
-            result = (
-                f"Доступ отозван у {display}."
-                if revoked else f"У {display} не было доступа."
-            )
-            notification = "Доступ к ByMeAudio закрыт."
-
-        try:
-            await context.bot.send_message(chat_id=target_id, text=notification)
-            result += "\nПользователь уведомлён."
-        except TelegramError:
-            result += "\nНе удалось отправить уведомление пользователю."
-        await update.effective_message.reply_text(
-            result, parse_mode=ParseMode.HTML, reply_markup=admin_menu()
-        )
-
-    async def broadcast(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self.is_admin(update.effective_user):
-            return
-        if not context.args:
-            await update.effective_message.reply_text("Использование: /broadcast <текст>")
-            return
-        content = update.effective_message.text.split(maxsplit=1)[1]
-        if len(content) > 4096:
-            await update.effective_message.reply_text("Текст рассылки превышает лимит Telegram.")
-            return
-        recipients = self.db.access_user_ids()
-        await update.effective_message.reply_text(
-            f"Начинаю отправку {len(recipients)} пользователям с доступом."
-        )
-        success = failed = 0
-        for recipient in recipients:
-            try:
-                # Plain text: arbitrary input must not be parsed as HTML.
-                await context.bot.send_message(chat_id=recipient, text=content)
-                success += 1
-            except RetryAfter as exc:
-                await asyncio.sleep(float(exc.retry_after) + 0.5)
-                try:
-                    await context.bot.send_message(chat_id=recipient, text=content)
-                    success += 1
-                except TelegramError:
-                    failed += 1
-            except TelegramError:
-                failed += 1
-            await asyncio.sleep(0.05)
-        await update.effective_message.reply_text(
-            f"Рассылка завершена. Отправлено: {success}. Ошибок: {failed}."
-        )
-
+            logger.warning("Could not update request status")
 
 
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     error = context.error
     if error:
-        logger.error("Uncaught update error: %s", error,
-                     exc_info=(type(error), error, error.__traceback__))
+        logger.error(
+            "Uncaught update error: %s",
+            error,
+            exc_info=(type(error), error, error.__traceback__),
+        )
 
 
 def main() -> None:
@@ -602,38 +321,33 @@ def main() -> None:
     )
     private = filters.ChatType.PRIVATE
     app.add_handler(CommandHandler("start", service.start, filters=private))
-    app.add_handler(CommandHandler("help", service.help, filters=private))
-    app.add_handler(CommandHandler("stats", service.stats, filters=private))
-    app.add_handler(CommandHandler("privacy", service.privacy, filters=private))
-    app.add_handler(CommandHandler("delete_me", service.delete_me, filters=private))
-    app.add_handler(CommandHandler("broadcast", service.broadcast, filters=private))
-    app.add_handler(CommandHandler("admin", service.admin, filters=private))
-    app.add_handler(MessageHandler(
-        filters.TEXT & ~filters.COMMAND & private, service.handle_admin_text
-    ))
+    app.add_handler(CommandHandler("grant", service.grant, filters=private))
+    app.add_handler(CommandHandler("revoke", service.revoke, filters=private))
+
     media = (
-        filters.VOICE | filters.VIDEO_NOTE | filters.AUDIO
-        | filters.VIDEO | filters.Document.ALL
+        filters.VOICE
+        | filters.VIDEO_NOTE
+        | filters.AUDIO
+        | filters.VIDEO
+        | filters.Document.ALL
     )
     app.add_handler(MessageHandler(media & private, service.handle_media))
-    app.add_handler(CallbackQueryHandler(service.callback))
     app.add_error_handler(on_error)
+
     logger.info(
-        "ByMeAudio configured: engine=tinyasr, language=%s, max_pending=%s",
+        "ByMeAudio ready: engine=tinyasr, language=%s",
         settings.transcription_language,
-        settings.max_pending_jobs,
     )
     try:
-        # Do not silently discard messages received during a brief restart.
         app.run_polling(
-            allowed_updates=["message", "callback_query"],
+            allowed_updates=["message"],
             drop_pending_updates=False,
         )
     except KeyboardInterrupt:
         logger.info("Stopped by user")
     except Exception:
         logger.exception("Fatal bot error")
-        raise  # A non-zero exit status enables service supervisors to restart.
+        raise
     finally:
         service.transcriber.close()
         service.db.close()
