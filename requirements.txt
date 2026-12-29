@@ -1,7 +1,2 @@
-# Telegram client and outgoing rate limiter.
 python-telegram-bot[rate-limiter]>=20.7,<21.0
-
-# Offline transcription via CTranslate2 + PyAV + Silero VAD.
-faster-whisper>=1.0.0,<2.0
-
 python-dotenv>=1.0,<2.0

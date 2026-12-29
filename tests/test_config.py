@@ -18,7 +18,7 @@ def test_configuration_validation(monkeypatch):
     config = Settings.from_env()
     assert config.admin_ids == frozenset({123, 456})
     assert config.admin_username == "a7seniy"
-    assert config.transcription_language is None
+    assert config.transcription_language == "auto"
     assert config.max_pending_jobs == 3
     monkeypatch.setenv("MAX_FILE_SIZE_MB", "21")
     with pytest.raises(ValueError, match="MAX_FILE_SIZE_MB"):

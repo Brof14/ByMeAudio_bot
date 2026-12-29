@@ -157,10 +157,10 @@ class AudioBot:
         self.db.initialize()
         self.gate = JobGate(settings.max_pending_jobs, settings.user_cooldown_seconds)
         self.transcriber = Transcriber(
-            settings.whisper_model,
-            settings.whisper_beam_size,
-            settings.whisper_cpu_threads,
+            settings.native_binary,
+            settings.model_dir,
             settings.transcription_language,
+            settings.beam_size,
             settings.max_duration_seconds,
         )
 
@@ -586,7 +586,7 @@ def main() -> None:
     setup_logging(settings.log_path)
     service = AudioBot(settings)
     threading.Thread(
-        target=service.transcriber.warmup, daemon=True, name="whisper-warmup"
+        target=service.transcriber.warmup, daemon=True, name="tinyasr-warmup"
     ).start()
 
     app = (
@@ -618,8 +618,11 @@ def main() -> None:
     app.add_handler(MessageHandler(media & private, service.handle_media))
     app.add_handler(CallbackQueryHandler(service.callback))
     app.add_error_handler(on_error)
-    logger.info("ByMeAudio configured: model=%s, max_pending=%s",
-                settings.whisper_model, settings.max_pending_jobs)
+    logger.info(
+        "ByMeAudio configured: engine=tinyasr, language=%s, max_pending=%s",
+        settings.transcription_language,
+        settings.max_pending_jobs,
+    )
     try:
         # Do not silently discard messages received during a brief restart.
         app.run_polling(
@@ -632,6 +635,7 @@ def main() -> None:
         logger.exception("Fatal bot error")
         raise  # A non-zero exit status enables service supervisors to restart.
     finally:
+        service.transcriber.close()
         service.db.close()
 
 

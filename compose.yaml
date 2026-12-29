@@ -9,12 +9,8 @@ services:
     environment:
       DB_PATH: /app/data/audio_bot.db
       LOG_PATH: /app/data/bot.log
-      HF_HOME: /app/cache
-      XDG_CACHE_HOME: /app/cache
-      HF_HUB_DISABLE_TELEMETRY: "1"
     volumes:
       - bymeaudio-data:/app/data
-      - bymeaudio-model-cache:/app/cache
     logging:
       driver: json-file
       options:
@@ -25,4 +21,3 @@ services:
 
 volumes:
   bymeaudio-data:
-  bymeaudio-model-cache:

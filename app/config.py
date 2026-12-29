@@ -1,4 +1,4 @@
-"""Validated application settings (no side effects on import)."""
+"""Validated ByMeAudio settings."""
 from __future__ import annotations
 
 import os
@@ -13,10 +13,10 @@ class Settings:
     admin_ids: frozenset[int]
     admin_username: str
     db_path: Path
-    whisper_model: str
-    whisper_beam_size: int
-    whisper_cpu_threads: int
-    transcription_language: str | None
+    native_binary: Path
+    model_dir: Path
+    transcription_language: str
+    beam_size: int
     max_file_size_mb: int
     max_duration_seconds: int
     max_pending_jobs: int
@@ -50,21 +50,19 @@ class Settings:
                 raise ValueError(f"{name} must be between {low} and {high}")
             return value
 
-        lang = os.getenv("TRANSCRIPTION_LANGUAGE", "ru").strip().lower()
-        if lang in ("", "auto"):
-            lang = None
-        elif not (len(lang) in (2, 3) and lang.isalpha()):
-            raise ValueError("TRANSCRIPTION_LANGUAGE must be auto or a language code")
+        language = os.getenv("TRANSCRIPTION_LANGUAGE", "ru").strip().lower()
+        if language not in {"ru", "en", "uk", "auto"}:
+            raise ValueError("TRANSCRIPTION_LANGUAGE must be ru, en, uk or auto")
 
         return cls(
             bot_token=token,
             admin_ids=admin_ids,
             admin_username=admin_username,
             db_path=Path(os.getenv("DB_PATH", "data/audio_bot.db")),
-            whisper_model=os.getenv("WHISPER_MODEL", "base").strip() or "base",
-            whisper_beam_size=integer("WHISPER_BEAM_SIZE", 2, 1, 10),
-            whisper_cpu_threads=integer("WHISPER_CPU_THREADS", 0, 0, 128),
-            transcription_language=lang,
+            native_binary=Path(os.getenv("TINYASR_BINARY", "/usr/local/bin/bymeaudio-tinyasr")),
+            model_dir=Path(os.getenv("MODEL_DIR", "/app/models")),
+            transcription_language=language,
+            beam_size=integer("TINYASR_BEAM_SIZE", 2, 1, 8),
             max_file_size_mb=integer("MAX_FILE_SIZE_MB", 20, 1, 20),
             max_duration_seconds=integer("MAX_DURATION_SECONDS", 900, 30, 3600),
             max_pending_jobs=integer("MAX_PENDING_JOBS", 4, 1, 30),
