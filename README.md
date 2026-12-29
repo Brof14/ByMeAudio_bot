@@ -20,29 +20,29 @@ Telegram-бот для локальной расшифровки голосов�
 
 ### 1. Получить проект
 
-\`\`\`bash
+```bash
 cd /opt
 git clone https://github.com/Brof14/ByMeAudio_bot.git
 cd ByMeAudio_bot
-\`\`\`
+```
 
 ### 2. Настроить токен
 
-\`\`\`bash
+```bash
 cp .env.example .env
 nano .env
 chmod 600 .env
-\`\`\`
+```
 
 Укажите BOT_TOKEN от @BotFather. Главный администратор по умолчанию — @A7seniy. При первом /start с этого аккаунта его Telegram ID будет закреплён в SQLite. Дополнительных администраторов можно задать в ADMIN_IDS через запятую.
 
 ### 3. Собрать и запустить
 
-\`\`\`bash
+```bash
 docker compose up -d --build
 docker compose ps
 docker compose logs -f --tail=100 bot
-\`\`\`
+```
 
 Сборка компилирует tinyasr с C API из закреплённого upstream-коммита и загружает необходимые модели: русско-англо-украинскую ASR, Silero VAD, tinylid и tinypar. Модели входят в Docker image; отдельный runtime-кэш не требуется.
 
@@ -66,9 +66,9 @@ TRANSCRIPTION_LANGUAGE=auto включает tinylid и выбирает меж�
 
 После изменения .env примените настройки командой:
 
-\`\`\`bash
+```bash
 docker compose up -d
-\`\`\`
+```
 
 ## Команды
 
@@ -92,20 +92,20 @@ docker compose up -d
 
 ## Управление
 
-\`\`\`bash
+```bash
 docker compose ps
 docker compose logs --tail=100 bot
 docker compose restart bot
 docker compose down
 docker compose up -d --build
-\`\`\`
+```
 
 Обновление:
 
-\`\`\`bash
+```bash
 git pull --ff-only
 docker compose up -d --build
-\`\`\`
+```
 
 Не используйте docker compose down -v: эта команда удалит volume bymeaudio-data с базой доступа и статистики.
 
@@ -121,12 +121,12 @@ docker compose up -d --build
 
 ## Проверки
 
-\`\`\`bash
+```bash
 python -m pip install -r requirements-dev.txt
 python -m compileall -q app bot.py tests
 ruff check .
 python -m pytest -q
-\`\`\`
+```
 
 Для запуска без Docker дополнительно нужны FFmpeg, собранный native/tinyasr_server.c, распакованные модели в MODEL_DIR и настройки из .env.
 
