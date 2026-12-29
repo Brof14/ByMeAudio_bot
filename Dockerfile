@@ -10,9 +10,9 @@ RUN apt-get update \
 RUN git clone --filter=blob:none --no-checkout \
       https://github.com/dkaraush/tinyasr.git /tmp/tinyasr \
     && cd /tmp/tinyasr \
-    && git checkout "$TINYASR_REF" \
     && git sparse-checkout init --cone \
-    && git sparse-checkout set src include
+    && git sparse-checkout set src include \
+    && git checkout "$TINYASR_REF"
 
 COPY native/tinyasr_server.c /tmp/tinyasr_server.c
 
